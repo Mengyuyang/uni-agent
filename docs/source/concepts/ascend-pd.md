@@ -2,8 +2,8 @@
 
 Updated: 2026-11-17.
 
-This module provides optional decode-selection policies for the prefill/decode
-(PD) path in [verl PR #8686](https://github.com/verl-project/verl/pull/8686).
+This module provides optional decode-selection policies for the Ascend
+prefill/decode (PD) path in veRL.
 It does not replace Uni-Agent's existing `agent_aware_router` stack or implement
 KV transfer. Each prefill engine owns its own selector instance; there is no
 shared cross-P decode-load ledger.

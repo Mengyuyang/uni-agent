@@ -245,6 +245,7 @@ class LeastLoadDecodeSelector:
         if len(candidates) == 1:
             self._pending_requests[0] += 1
             return candidates[0]
+        # 先抽样再按未完成请求数取最小值。只抽两台时就是 power-of-two 策略。
         sampled = random.sample(range(len(candidates)), min(self._sample_size, len(candidates)))
         chosen = min(sampled, key=self._pending_requests.__getitem__)
         self._pending_requests[chosen] += 1
@@ -301,6 +302,7 @@ class CacheAwareDecodeSelector:
         candidate_loads = self._pending_requests
         min_load = min(candidate_loads)
         max_load = max(candidate_loads)
+        # 绝对差、相对差同时越线才强制选最轻的 D，避免轻微波动打散已有前缀亲和。
         imbalanced = (
             max_load - min_load > self._balance_abs_threshold and max_load > min_load * self._balance_rel_threshold
         )
@@ -315,6 +317,7 @@ class CacheAwareDecodeSelector:
             else:
                 selected = min(range(len(candidates)), key=candidate_loads.__getitem__)
 
+        # 用本路由的派发记录估计哪台 D 有可复用的前缀，定期按容量淘汰旧记录。
         self._tree.insert(prompt_ids, selected)
         self._pending_requests[selected] += 1
         return candidates[selected]
@@ -367,6 +370,7 @@ class ConsistentHashDecodeSelector:
             raise ValueError("no decode candidates available")
         routing_key = (req or {}).get("routing_key") or (req or {}).get("request_id") or ""
         self._ensure_ring(candidates)
+        # 会话 key 映射到哈希环，顺时针找到的第一个虚拟节点指向对应的 D 实例。
         position = bisect.bisect_left(self._points, _fbi_hash(str(routing_key)))
         if position == len(self._ring):
             position = 0
@@ -394,6 +398,7 @@ class RendezvousHashDecodeSelector:
         if not candidates:
             raise ValueError("no decode candidates available")
         routing_key = (req or {}).get("routing_key") or (req or {}).get("request_id") or ""
+        # 对会话和每个 D 的组合做稳定哈希，得分最高的实例拥有该会话的亲和位置。
         return max(candidates, key=lambda c: _fbi_hash(f"{routing_key}:{c.key}"))
 
 
@@ -455,6 +460,7 @@ class _MetricsPressureCache:
             self._thread.start()
 
     def snapshot(self, key: str) -> _PressureSnapshot | None:
+        # 路由只读取后台线程缓存的快照。采样缺失或过期时，由本地 token 记账提供压力信息。
         with self._lock:
             snap = self._snapshots.get(key)
         if snap is None or (time.monotonic() - snap.ts) > self._stale:
@@ -584,6 +590,7 @@ class SessionStickyDecodeSelector:
 
         scores, hot = self._pressure_scores()
         available = [i for i in range(len(candidates)) if not hot[i]]
+        # 优先从未过载的 D 里选。所有实例都过载时仍从全池挑一台，避免请求卡在这里。
         pool = available or list(range(len(candidates)))
         if not available:
             self.stats["overload_all"] += 1
@@ -594,6 +601,7 @@ class SessionStickyDecodeSelector:
                 selected = owner
                 self.stats["sticky"] += 1
             else:
+                # 回退时优先比较本路由累计的 prompt token，压力分用于同负载时排序。
                 selected = min(pool, key=lambda i: (self._pending_tokens[i], scores[i], i))
                 self.stats["rebalance"] += 1
         else:
@@ -603,6 +611,7 @@ class SessionStickyDecodeSelector:
 
         self._pending_tokens[selected] += tokens
         if reservation_id is not None:
+            # 保存本次调用实际选择的下标和 token 数，完成时按这笔记录原样扣回。
             self._request_weights[reservation_id] = (selected, tokens)
         elif tokens:
             # Legacy direct callers without identity retain index/FIFO release.
@@ -619,6 +628,7 @@ class SessionStickyDecodeSelector:
 
     def release_request(self, index: int, reservation_id: str) -> None:
         """Return exactly this request's prompt weight, independent of completion order."""
+        # 两次并发调用可能长短不同。按 reservation_id 定位负载才能在完成乱序时扣准。
         reservation = self._request_weights.get(reservation_id)
         if reservation is None:
             return
@@ -651,6 +661,8 @@ class SessionStickyDecodeSelector:
 
     def _pressure_scores(self) -> tuple[list[float], list[bool]]:
         """Per-replica soft score (for ranking) and hard overload flag."""
+        # score 取各压力比例的最大值，只参与调度排序。hot 由硬阈值单独判定，
+        # 本地 token 数、KV 使用率或等待队列任意一项达到其上限即可触发。
         n = len(self._candidate_keys)
         scores: list[float] = [0.0] * n
         hot: list[bool] = [False] * n
