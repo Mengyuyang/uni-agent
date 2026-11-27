@@ -34,11 +34,15 @@ dependencies = [
 modal = ["modal"]
 e2b = ["e2b"]
 vefaas = ["volcengine-python-sdk", "swe-rex"]
+gke = ["kubernetes", "k8s-agent-sandbox"]
 swebench = ["swebench==4.1.0"]
 insight = ["rl-insight"]
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "pytest-cov", "pre-commit"]
+
+[project.entry-points."vllm.general_plugins"]
+uni_agent_native_hash = "uni_agent.vllm_plugins.native_hash:register"
 
 [project.urls]
 Documentation = "https://uni-agent.readthedocs.io/"
