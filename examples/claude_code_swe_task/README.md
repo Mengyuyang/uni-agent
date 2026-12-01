@@ -68,34 +68,19 @@ routes it to the intended policy. The override sets the CLI's `--model`,
 It does not change `agent.model.model_name` or load a different policy model.
 If the override is omitted or empty, all three use `model.model_name` as before.
 
-## Use the task image's testbed Conda environment
+## Task Python environment
 
-Both task entries configure the existing `testbed` environment used by the
-SWE images. The OpenYuanrong provider prepends these directories to the image's
-existing PATH for command execution and persistent shells:
+Both SWE tasks select the existing environment used by the task image:
 
 ```yaml
-sandbox:
-  sandbox_kwargs:
-    add_to_path:
-      - /opt/claude-code/bin
-      - /opt/miniconda3/envs/testbed/bin
-      - /opt/miniconda3/bin
 agent:
-  extra_env:
-    CONDA_PREFIX: /opt/miniconda3/envs/testbed
-    CONDA_DEFAULT_ENV: testbed
+  name: claude_code
+  conda_env_path: /opt/miniconda3/envs/testbed
 ```
 
-The first directory supplies the mounted Claude CLI. The next two let Claude
-and its child processes resolve `python`, `pip`, `pytest`, and `conda` from the
-intended environment when those executables are installed there. The original
-PATH is retained so image-provided system tools remain available.
-
-`CONDA_PREFIX` and `CONDA_DEFAULT_ENV` describe the environment for Claude and
-its child processes; setting them alone does not select a Python interpreter.
-The PATH entries provide that selection. This configuration neither creates a
-Conda environment nor runs its activation hooks. If a task image uses a
-different installation path or environment name, update the paths and the two
-variables together. The reward evaluator keeps its existing explicit Conda
-activation independently of the Claude process environment.
+As in the mini-SWE recipe, Claude and its child processes get
+`CONDA_PREFIX` and `CONDA_DEFAULT_ENV` from this path. Their PATH starts
+with the environment's `bin` directory, then the base Conda `bin` directory,
+followed by the inherited PATH. With the example above, `python -m pytest`
+runs with the testbed interpreter. This selects tools without running Conda
+activation hooks. Omit the setting to inherit the usual process environment.
