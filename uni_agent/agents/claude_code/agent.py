@@ -69,10 +69,6 @@ class ClaudeCodeConfig(AgentConfig):
     conda_env_path: str | None = Field(
         default=None, description="Task-image Conda environment for Claude and its child processes."
     )
-    cli_model_name: str | None = Field(
-        default=None,
-        description="Claude CLI model alias; defaults to model.model_name when omitted.",
-    )
     max_turns: int | None = Field(default=80, description="--max-turns budget; None to omit.")
     enable_web_tools: bool = Field(
         default=False,
@@ -189,9 +185,9 @@ class ClaudeCodeAgent(Agent):
 
     def _claude_argv(self, user_prompt: str, *, system_prompt: str | None = None) -> list[str]:
         cfg: ClaudeCodeConfig = self.config  # type: ignore[assignment]
-        model = cfg.cli_model_name or cfg.model.model_name
+        model = cfg.model.model_name
         if not model:
-            raise ValueError("claude_code: set config.cli_model_name or config.model.model_name")
+            raise ValueError("claude_code: set config.model.model_name (the model claude sends)")
         argv = [
             "claude",
             "-p",
@@ -219,9 +215,9 @@ class ClaudeCodeAgent(Agent):
 
     def _claude_env(self, endpoint: str) -> dict[str, str]:
         cfg: ClaudeCodeConfig = self.config  # type: ignore[assignment]
-        model = cfg.cli_model_name or cfg.model.model_name
+        model = cfg.model.model_name
         if not model:
-            raise ValueError("claude_code: set config.cli_model_name or config.model.model_name")
+            raise ValueError("claude_code: set config.model.model_name (the model claude sends)")
         auth_token = cfg.model.api_key
         if not auth_token or auth_token == "EMPTY":
             auth_token = str(uuid.uuid4())

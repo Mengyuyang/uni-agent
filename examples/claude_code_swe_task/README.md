@@ -49,25 +49,6 @@ step, 8 responses per prompt, TP2/PP2/CP8 for training, and TP2 rollout replicas
 These defaults remain overridable through the environment variables defined at
 the top of `run_train.sh`.
 
-## Claude CLI model name
-
-Set `cli_model_name` in the task's `agent` configuration when Claude Code needs
-a model name or alias different from the policy model name:
-
-```yaml
-agent:
-  name: claude_code
-  model:
-    model_name: Qwen3.5-9B
-  cli_model_name: sonnet
-```
-
-This example assumes the configured gateway accepts the `sonnet` alias and
-routes it to the intended policy. The override sets the CLI's `--model`,
-`ANTHROPIC_MODEL`, and, when subagents are enabled, `CLAUDE_CODE_SUBAGENT_MODEL`.
-It does not change `agent.model.model_name` or load a different policy model.
-If the override is omitted or empty, all three use `model.model_name` as before.
-
 ## Task Python environment
 
 Both SWE tasks select the existing environment used by the task image:
