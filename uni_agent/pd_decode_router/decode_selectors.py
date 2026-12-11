@@ -1,7 +1,7 @@
 """PD decode-node scheduling strategies (uni-agent side, one-shot select).
 
 Each strategy is a plain class with the uni-agent selector interface:
-``select(req, candidates) -> DecodeCandidate``. ``SelectorRouter`` exposes
+``select(req, candidates) -> DecodeCandidate``. ``PDDecodeRouter`` exposes
 these policies through verl's standard request-load-balancer protocol.
 The cache-aware and hash strategies are ported from the private repo's
 ``pd_routing.py`` (token radix tree + FBI/murmur hash), keeping the original
@@ -615,7 +615,7 @@ class SessionStickyDecodeSelector:
             self._request_weights[reservation_id] = (selected, tokens)
         elif tokens:
             # Legacy direct callers without identity retain index/FIFO release.
-            # SelectorRouter always supplies identity and uses release_request.
+            # PDDecodeRouter always supplies identity and uses release_request.
             self._inflight[selected].append(tokens)
         self._maybe_log(scores, hot)
         return candidates[selected]

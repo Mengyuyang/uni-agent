@@ -1,11 +1,11 @@
-"""Expose uni-agent decode selectors through verl's router protocol."""
+"""Select a PD replica's decode engine through verl's router protocol."""
 
 from __future__ import annotations
 
 import importlib
 from typing import Any
 
-from uni_agent.rollout.decode_selectors import DecodeCandidate
+from uni_agent.pd_decode_router.decode_selectors import DecodeCandidate
 
 
 def _load_class(fqn: str) -> type:
@@ -15,13 +15,13 @@ def _load_class(fqn: str) -> type:
     return getattr(importlib.import_module(module_name), class_name)
 
 
-class SelectorRouter:
+class PDDecodeRouter:
     """Adapt a ``select``/``release`` selector to verl's server-balancer API."""
 
     def __init__(self, servers: dict[str, Any], config: dict[str, Any]) -> None:
         selector_class = config.get("selector_class")
         if not selector_class:
-            raise ValueError("SelectorRouter requires selector_class in its YAML config")
+            raise ValueError("PDDecodeRouter requires selector_class in its YAML config")
         selector_kwargs = {key: value for key, value in config.items() if key not in {"router_class", "selector_class"}}
         self._selector = _load_class(str(selector_class))(**selector_kwargs)
         self._servers = dict(servers)
