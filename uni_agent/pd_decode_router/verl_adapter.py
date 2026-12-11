@@ -25,10 +25,10 @@ class PDDecodeRouter:
         selector_kwargs = {key: value for key, value in config.items() if key not in {"router_class", "selector_class"}}
         self._selector = _load_class(str(selector_class))(**selector_kwargs)
         self._servers = dict(servers)
-        # 策略按候选下标记账。用同一份顺序构造候选和定位释放目标，
-        # 活动请求全部释放后才允许增删实例或替换句柄。
+        # Selectors track load by candidate index. Use the same order for selection and release.
+        # Drain active reservations before changing pool membership or replacing a handle.
         self._order = list(self._servers)
-        # 每条活动预留把一次调用的标识映射到选中的 D 实例。
+        # Map each active call's reservation ID to its selected decode engine.
         self._reservations: dict[str, str] = {}
 
     def require_acquire_fields(self) -> list[str]:
@@ -43,9 +43,9 @@ class PDDecodeRouter:
         prompt_ids: list[int] | None = None,
         reservation_id: str | None = None,
     ) -> tuple[str, Any]:
-        # request_id 用于把同一会话的多轮请求倾向于送到同一个 D 实例。
-        # reservation_id 则标识本次调用。同一会话有并发请求时，每次调用都要单独记账。
-        # 兼容调用方省略 reservation_id，此时 request_id 在活动请求中必须唯一。
+        # request_id gives turns in the same session affinity for the same decode engine.
+        # reservation_id identifies each call so concurrent turns are accounted for separately.
+        # When reservation_id is omitted, request_id must be unique among active calls.
         identity = reservation_id if reservation_id is not None else request_id
         if identity in self._reservations:
             raise ValueError(f"reservation {identity!r} is already active")
@@ -66,11 +66,11 @@ class PDDecodeRouter:
             raise ValueError("release requires reservation_id or a unique request_id")
         reserved_server = self._reservations.get(identity)
         if reserved_server is None:
-            return  # 重复或迟到的释放直接返回，避免误扣其他调用的负载。
+            return  # Ignore late or duplicate releases to avoid decrementing another call's load.
         if reserved_server != server_id:
             raise ValueError(f"reservation {identity!r} belongs to {reserved_server!r}, not {server_id!r}")
         index = self._order.index(server_id)
-        # 按调用标识释放可处理乱序完成。只记请求数的旧策略仍可按候选下标释放。
+        # Release by call ID for out-of-order completions. Count-only selectors release by index.
         release_request = getattr(self._selector, "release_request", None)
         if callable(release_request):
             release_request(index, identity)
@@ -82,11 +82,11 @@ class PDDecodeRouter:
 
     def add_servers(self, servers: dict[str, Any]) -> None:
         replacements = any(key in self._servers and self._servers[key] != handle for key, handle in servers.items())
-        # 同 ID、同句柄的重复注册保持原状。真实的成员或句柄变更需要先排空本实例的预留。
+        # Re-registering the same handle is safe. Drain reservations before changing the pool.
         if self._reservations and (replacements or any(key not in self._servers for key in servers)):
             raise RuntimeError("drain active reservations before changing the selector server pool")
         if replacements:
-            # 同 ID 换句柄时保留候选位置，同时清除依赖旧 D 进程的前缀缓存记录。
+            # Keep the candidate index but discard cached prefix affinity for the old decode process.
             self.clear_sticky_cache()
         for server_id, handle in servers.items():
             if server_id not in self._servers:
@@ -105,8 +105,8 @@ class PDDecodeRouter:
         return list(self._order)
 
     def get_status(self) -> dict[str, Any]:
-        # total_inflight 数调用，零 token 的调用也算一个。pending_prompt_tokens 单独数 token，
-        # 不做 token 记账的策略返回 None，以区分统计不可用和当前 token 数为零。
+        # total_inflight counts every call, including zero-token calls. pending_prompt_tokens counts tokens.
+        # A policy that does not track tokens reports None so callers can distinguish it from zero.
         pending_tokens = getattr(self._selector, "_pending_tokens", None)
         return {
             "selector": type(self._selector).__name__,
