@@ -93,12 +93,18 @@ class TestPDDecodeRouter(unittest.TestCase):
                 self.assertIs(router_class, PDDecodeRouter)
                 router = router_class(self.servers, config)
                 self.assertEqual(router.get_total_inflight(), 0)
-                server_id, handle = router.acquire_server("test-session", [1, 2, 3])
-                self.assertIs(handle, self.servers[server_id])
+                # Two RPCs from the same session can finish out of order, even across a cache reset.
+                long_id, handle = router.acquire_server("session", [1, 2, 3], reservation_id="long")
+                short_id, _ = router.acquire_server("session", [1], reservation_id="short")
+                self.assertIs(handle, self.servers[long_id])
+                self.assertEqual(router.get_total_inflight(), 2)
+                router.clear_sticky_cache()
+                router.release_server(short_id, "session", reservation_id="short")
+                router.release_server(short_id, "session", reservation_id="short")
                 self.assertEqual(router.get_total_inflight(), 1)
                 expected_tokens = 3 if policy == "session_sticky" else None
                 self.assertEqual(router.get_status()["pending_prompt_tokens"], expected_tokens)
-                router.release_server(server_id, "test-session")
+                router.release_server(long_id, "session", reservation_id="long")
                 self.assertEqual(router.get_total_inflight(), 0)
 
     def test_reset_preserves_pending_tokens(self):

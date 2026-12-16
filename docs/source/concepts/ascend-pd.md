@@ -1,9 +1,7 @@
 # Ascend PD decode routing
 
-Updated: 2026-11-17.
-
-This module provides optional decode-selection policies for the prefill/decode
-(PD) path in [verl PR #8686](https://github.com/verl-project/verl/pull/8686).
+This module provides optional decode-selection policies for Ascend PD.
+The Ray Actor integration is in [the companion veRL PR](https://github.com/Mengyuyang/verl/pull/8).
 It does not replace Uni-Agent's existing `agent_aware_router` stack or implement
 KV transfer. Each prefill engine owns its own selector instance; there is no
 shared cross-P decode-load ledger.
@@ -57,11 +55,19 @@ or cache-hit improvement is claimed without target-workload measurements.
 
 ## Request identity and accounting
 
-Upgrade the adapter and companion verl integration together. `request_id`
-remains the session-affinity key. Each active PD call supplies a fresh
-`reservation_id` through the declared acquire/release fields, so concurrent
-turns in one session can finish in any order without releasing each other's
-load. Release must use the same reservation identity as acquisition.
+Each prefill worker calls `get_router_handle()` to create its own router actor.
+It reads `require_acquire_fields()` and `require_release_fields()` once at setup.
+The worker sends the session ID (or the request ID if no session is available)
+as the router's `request_id`. It also sends a new `reservation_id` with each
+`acquire_server` call and passes that same ID to `release_server` on exit.
+The engine's prefill and decode request names are independent of these fields.
+
+If a request is cancelled while the actor is selecting a peer, the worker
+waits for the outstanding reply and releases the selected server before
+propagating cancellation. For example, if two turns in one session reserve
+8192 and 128 prompt tokens, finishing the shorter turn first leaves 8192
+tokens pending. This path uses the original adapter API from
+[Uni-Agent #340](https://github.com/verl-project/uni-agent/pull/340).
 
 The adapter records reservation-to-server ownership. Duplicate or unknown
 releases are no-ops, wrong-server releases retain ownership and raise, and
