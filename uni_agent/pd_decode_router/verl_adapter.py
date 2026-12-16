@@ -3,15 +3,9 @@
 from __future__ import annotations
 
 import importlib
-import logging
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
 from typing import Any
-from uuid import uuid4
 
 from uni_agent.pd_decode_router.decode_selectors import DecodeCandidate
-
-logger = logging.getLogger(__name__)
 
 
 def _load_class(fqn: str) -> type:
@@ -42,22 +36,6 @@ class PDDecodeRouter:
 
     def require_release_fields(self) -> list[str]:
         return ["request_id", "reservation_id"]
-
-    @contextmanager
-    def reserve_decode_peer(self, routing_key: str, prompt_ids: Sequence[int]) -> Iterator[tuple[str, Any]]:
-        """Keep the selected decode engine reserved for one prefill/decode call."""
-        # 同一会话可以并发生成。路由键决定亲和性，独立的预留号保证乱序完成时归还各自的负载。
-        reservation_id = uuid4().hex
-        # veRL 在选 D 之后才规范化 token。仅对非列表输入做转换，避免复制长上下文。
-        tokens = prompt_ids if isinstance(prompt_ids, list) else list(prompt_ids)
-        server_id, peer = self.acquire_server(request_id=routing_key, prompt_ids=tokens, reservation_id=reservation_id)
-        try:
-            yield server_id, peer
-        finally:
-            try:
-                self.release_server(server_id, reservation_id=reservation_id)
-            except Exception as exc:
-                logger.warning("PD decode router release failed: %s", exc)
 
     def acquire_server(
         self,
