@@ -3,6 +3,7 @@
 import unittest
 from importlib import import_module
 from importlib.resources import files
+from unittest.mock import patch
 
 from omegaconf import OmegaConf
 
@@ -28,6 +29,33 @@ class TestPDDecodeRouter(unittest.TestCase):
                 "pressure_cache": _NoPressure(),
             },
         )
+
+    def test_reservations_share_affinity_and_release_their_own_load(self):
+        with self.router.reserve_decode_peer("session", [1] * 8192) as (long_id, long_peer):
+            with self.router.reserve_decode_peer("session", (2,) * 128) as (short_id, short_peer):
+                self.assertEqual(long_id, short_id)
+                self.assertIs(long_peer, short_peer)
+                self.assertEqual(self.router.get_total_inflight(), 2)
+                self.assertEqual(self.router.get_status()["pending_prompt_tokens"], 8320)
+                self.router.clear_sticky_cache()
+            self.assertEqual(self.router.get_total_inflight(), 1)
+            self.assertEqual(self.router.get_status()["pending_prompt_tokens"], 8192)
+        self.assertEqual(self.router.get_total_inflight(), 0)
+        self.assertEqual(self.router.get_status()["pending_prompt_tokens"], 0)
+
+    def test_failed_generation_releases_reservation(self):
+        with self.assertRaisesRegex(ValueError, "prefill failed"):
+            with self.router.reserve_decode_peer("session", [1]):
+                raise ValueError("prefill failed")
+        self.assertEqual(self.router.get_total_inflight(), 0)
+
+    def test_release_error_does_not_mask_generation_failure(self):
+        with patch.object(self.router, "release_server", side_effect=RuntimeError("release failed")):
+            with self.assertLogs(PDDecodeRouter.__module__, level="WARNING") as logs:
+                with self.assertRaisesRegex(ValueError, "decode failed"):
+                    with self.router.reserve_decode_peer("session", []):
+                        raise ValueError("decode failed")
+        self.assertIn("release failed", logs.output[0])
 
     def test_session_sticky_acquire_and_release(self):
         first_id, first_handle = self.router.acquire_server(
@@ -93,12 +121,11 @@ class TestPDDecodeRouter(unittest.TestCase):
                 self.assertIs(router_class, PDDecodeRouter)
                 router = router_class(self.servers, config)
                 self.assertEqual(router.get_total_inflight(), 0)
-                server_id, handle = router.acquire_server("test-session", [1, 2, 3])
-                self.assertIs(handle, self.servers[server_id])
-                self.assertEqual(router.get_total_inflight(), 1)
-                expected_tokens = 3 if policy == "session_sticky" else None
-                self.assertEqual(router.get_status()["pending_prompt_tokens"], expected_tokens)
-                router.release_server(server_id, "test-session")
+                with router.reserve_decode_peer("test-session", [1, 2, 3]) as (server_id, handle):
+                    self.assertIs(handle, self.servers[server_id])
+                    self.assertEqual(router.get_total_inflight(), 1)
+                    expected_tokens = 3 if policy == "session_sticky" else None
+                    self.assertEqual(router.get_status()["pending_prompt_tokens"], expected_tokens)
                 self.assertEqual(router.get_total_inflight(), 0)
 
     def test_reset_preserves_pending_tokens(self):

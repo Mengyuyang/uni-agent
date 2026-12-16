@@ -1,9 +1,7 @@
 # Ascend PD decode routing
 
-Updated: 2026-11-17.
-
-This module provides optional decode-selection policies for the prefill/decode
-(PD) path in [verl PR #8686](https://github.com/verl-project/verl/pull/8686).
+This module provides optional decode-selection policies for Ascend PD.
+The embedded integration is in [the companion veRL PR](https://github.com/Mengyuyang/verl/pull/8).
 It does not replace Uni-Agent's existing `agent_aware_router` stack or implement
 KV transfer. Each prefill engine owns its own selector instance; there is no
 shared cross-P decode-load ledger.
@@ -57,11 +55,17 @@ or cache-hit improvement is claimed without target-workload measurements.
 
 ## Request identity and accounting
 
-Upgrade the adapter and companion verl integration together. `request_id`
-remains the session-affinity key. Each active PD call supplies a fresh
-`reservation_id` through the declared acquire/release fields, so concurrent
-turns in one session can finish in any order without releasing each other's
-load. Release must use the same reservation identity as acquisition.
+The embedded path calls `reserve_decode_peer(routing_key, prompt_ids)` once per
+dispatch. veRL uses the session ID as the routing key when available and falls
+back to the request ID. The adapter generates a private `reservation_id` for each
+call and releases it when the dispatch exits, including on abort or cancellation.
+For example, if two turns in one session reserve 8192 and 128 prompt tokens,
+finishing the shorter turn first leaves 8192 tokens pending.
+
+Upgrade both sides together to enable embedded routing. An older adapter without
+`reserve_decode_peer` makes the companion veRL implementation log a warning and
+use round-robin. The existing `acquire_server` and `release_server` methods remain
+available to callers that manage their own reservations.
 
 The adapter records reservation-to-server ownership. Duplicate or unknown
 releases are no-ops, wrong-server releases retain ownership and raise, and
